@@ -349,6 +349,22 @@ Function Remove-Path {
     }
 }
 
+Function Remove-LauncherScript {
+    $scriptFile = Join-Path -Path (Split-Path -Path $log -Parent) -ChildPath 'post_cleanup_update.ps1'
+    if (Test-Path -LiteralPath $scriptFile -PathType Leaf) {
+        try {
+            Remove-Item -LiteralPath $scriptFile -Force -ErrorAction Stop
+            if (Test-Path -LiteralPath $scriptFile) {
+                Write-Log "Failed to remove script: $scriptFile" "Yellow"
+            } else {
+                Write-Log "Removed script: $scriptFile"
+            }
+        } catch {
+            Write-Log "Failed to remove script ${scriptFile}: $_" "Yellow"
+        }
+    }
+}
+
 
 #------------------------------------------------------------------#
 #- Clear-ChromeTemplate                                            #
@@ -1026,6 +1042,8 @@ function Araid-LegacyRepair {
 	
 	Read-Host -Prompt "Repair done. Press Enter to restart the computer..."
 
+	Remove-LauncherScript
+
 	try {
 		Write-Log "Legacy repair complete. Restarting computer now."
 		Restart-Computer -Force -ErrorAction Stop
@@ -1359,19 +1377,7 @@ Function Araid-CleanAndRestart {
 
 	Backup-AraidLogFolder
 
-	$scriptFile = Join-Path -Path (Split-Path -Path $log -Parent) -ChildPath 'post_cleanup_update.ps1'
-	if (Test-Path -LiteralPath $scriptFile -PathType Leaf) {
-		try {
-			Remove-Item -LiteralPath $scriptFile -Force -ErrorAction Stop
-			if (Test-Path -LiteralPath $scriptFile) {
-				Write-Log "Failed to remove script: $scriptFile" "Yellow"
-			} else {
-				Write-Log "Removed script: $scriptFile"
-			}
-		} catch {
-			Write-Log "Failed to remove script ${scriptFile}: $_" "Yellow"
-		}
-	}
+	Remove-LauncherScript
 
 	try {
 		Restart-Computer -Force -ErrorAction Stop
@@ -1808,8 +1814,16 @@ Function OEMofficeActivation {
 		Write-Log "Non-OEM system detected. Office activation skipped."
 	}
 	
-	# Wait for user confirmation
-	Read-Host -Prompt "Press Enter to restart the computer..."
+	Backup-AraidLogFolder
+
+	Remove-LauncherScript
+
+	try {
+		Write-Log "OEM activation complete. Restarting computer now."
+		Restart-Computer -Force -ErrorAction Stop
+	} catch {
+		Write-Log "Automatic restart failed: $_" "Red"
+	}
 }
 
 Clear-Host
