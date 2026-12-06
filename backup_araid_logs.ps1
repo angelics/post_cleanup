@@ -30,62 +30,63 @@ function Backup-AraidLogFolder {
         return
     }
 
-    # Recovery partition created by diskpart: Windows RE type GUID + label "Recovery".
-    $partition = Get-Partition -ErrorAction SilentlyContinue |
+    # Recovery partitions created by diskpart: Windows RE type GUID + label "Recovery".
+    $partitions = Get-Partition -ErrorAction SilentlyContinue |
         Where-Object {
             ($_.GptType -replace '[{}]', '') -eq 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' -and
             (Get-Volume -Partition $_ -ErrorAction SilentlyContinue).FileSystemLabel -eq 'Recovery'
-        } |
-        Select-Object -First 1
+        }
 
-    if (-not $partition) {
+    if (-not $partitions) {
         Write-Log "Recovery partition not found; log backup skipped." "Yellow"
         return
     }
 
-    # Recovery partitions have no letter by default; borrow one, then release it.
-    $letter = if ($partition.DriveLetter) {
-        [string]$partition.DriveLetter
-    } else {
-        $used = @(Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Name)
-        @('R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z') |
-            Where-Object { $_ -notin $used } |
-            Select-Object -First 1
-    }
-
-    if (-not $letter) {
-        Write-Log "No free drive letter for Recovery backup; skipped." "Yellow"
-        return
-    }
-
-    $accessPath = "${letter}:\"
-    $destination = "${accessPath}araid"
-    $assigned = $false
-
-    try {
-        if (-not $partition.DriveLetter) {
-            Set-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -NewDriveLetter $letter -ErrorAction Stop
-            $assigned = $true
+    foreach ($partition in $partitions) {
+        # Determine drive letter: use existing or borrow a free one
+        $hadLetter = [bool]$partition.DriveLetter
+        $letter = if ($hadLetter) {
+            [string]$partition.DriveLetter
+        } else {
+            $used = @(Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Name)
+            @('R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z') |
+                Where-Object { $_ -notin $used } |
+                Select-Object -First 1
         }
 
-        if ($destination -notmatch '^[A-Z]:\\araid$') {
-            throw "Unsafe backup destination: $destination"
+        if (-not $letter) {
+            Write-Log "No free drive letter for Recovery backup on Disk $($partition.DiskNumber) Part $($partition.PartitionNumber); skipped." "Yellow"
+            continue
         }
 
-        if (Test-Path -Path $destination) {
-            Remove-Item -Path $destination -Recurse -Force -ErrorAction Stop
-        }
-        New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop | Out-Null
-        Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force -ErrorAction Stop
-        Write-Log "Mirrored $source to $destination"
-    } catch {
-        Write-Log "Log backup failed: $_" "Yellow"
-    } finally {
-        if ($assigned) {
+        $accessPath = "${letter}:\"
+        $destination = "${accessPath}araid"
+        $assigned = -not $hadLetter
+
+        try {
+            if (-not $hadLetter) {
+                Set-Partition -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -NewDriveLetter $letter -ErrorAction Stop
+            }
+
+            if ($destination -notmatch '^[A-Z]:\\araid$') {
+                throw "Unsafe backup destination: $destination"
+            }
+
+            if (Test-Path -Path $destination) {
+                Remove-Item -Path $destination -Recurse -Force -ErrorAction Stop
+            }
+            New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force -ErrorAction Stop
+            Write-Log "Mirrored $source to $destination (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber) ${letter}:)"
+        } catch {
+            Write-Log "Log backup failed for Disk $($partition.DiskNumber) Part $($partition.PartitionNumber): $_" "Yellow"
+        } finally {
+            # Always attempt to remove the drive letter after backup (whether pre-existing or assigned)
             try {
                 Remove-PartitionAccessPath -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -AccessPath $accessPath -ErrorAction Stop
+                Write-Log "Released Recovery drive letter ${letter} (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber))"
             } catch {
-                Write-Log "Failed to release Recovery drive letter ${letter}: $_" "Yellow"
+                Write-Log "Failed to release Recovery drive letter ${letter} (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber)): $_" "Yellow"
             }
         }
     }
