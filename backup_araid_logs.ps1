@@ -82,11 +82,23 @@ function Backup-AraidLogFolder {
             Write-Log "Log backup failed for Disk $($partition.DiskNumber) Part $($partition.PartitionNumber): $_" "Yellow"
         } finally {
             # Always attempt to remove the drive letter after backup (whether pre-existing or assigned)
-            try {
-                Remove-PartitionAccessPath -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -AccessPath $accessPath -ErrorAction Stop
-                Write-Log "Released Recovery drive letter ${letter} (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber))"
-            } catch {
-                Write-Log "Failed to release Recovery drive letter ${letter} (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber)): $_" "Yellow"
+            # Always attempt to remove the drive letter after backup (whether pre-existing or assigned)
+            # Retry up to 3 times with delay if volume is locked
+            $released = $false
+            for ($i = 1; $i -le 3; $i++) {
+                try {
+                    Remove-PartitionAccessPath -DiskNumber $partition.DiskNumber -PartitionNumber $partition.PartitionNumber -AccessPath $accessPath -ErrorAction Stop
+                    Write-Log "Released Recovery drive letter ${letter} (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber))"
+                    $released = $true
+                    break
+                } catch {
+                    if ($i -lt 3) {
+                        Write-Log "Release attempt $i failed for ${letter}, retrying in 2s: $_" "Yellow"
+                        Start-Sleep -Seconds 2
+                    } else {
+                        Write-Log "Failed to release Recovery drive letter ${letter} (Disk $($partition.DiskNumber) Part $($partition.PartitionNumber)) after 3 attempts: $_" "Yellow"
+                    }
+                }
             }
         }
     }
