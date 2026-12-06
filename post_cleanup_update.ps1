@@ -1916,7 +1916,6 @@ function Invoke-LongAction {
             $script:actionInfoCount = 0
             $script:actionAsync = $null
             $script:actionButton = $null
-            Backup-AraidLogFolder
         }
     })
     $timer.Start()
